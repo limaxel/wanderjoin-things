@@ -1,0 +1,241 @@
+<style>
+*{box-sizing:border-box;}
+.wr{padding:1.25rem 0 0;max-width:720px;}
+.tab-row{display:flex;gap:0;border-bottom:0.5px solid var(--color-border-tertiary);margin-bottom:0;}
+.tab{padding:9px 20px;font-size:13px;cursor:pointer;border:none;background:transparent;color:var(--color-text-tertiary);font-family:var(--font-sans);border-bottom:2px solid transparent;margin-bottom:-1px;letter-spacing:.01em;transition:color .15s;}
+.tab.on{color:var(--color-text-primary);font-weight:500;border-bottom-color:var(--color-text-primary);}
+.tab:hover:not(.on){color:var(--color-text-secondary);}
+.pane{padding:1.25rem 0 0;}.pane.hide{display:none;}
+.controls{display:flex;gap:8px;margin-bottom:1rem;align-items:center;}
+.step-ctr{font-size:12px;color:var(--color-text-tertiary);margin-left:4px;font-variant-numeric:tabular-nums;}
+.info-box{border-radius:var(--border-radius-md);padding:11px 14px;font-size:13px;color:var(--color-text-secondary);line-height:1.7;min-height:52px;margin-bottom:1.1rem;border-left:3px solid var(--color-border-secondary);background:var(--color-background-secondary);}
+.info-box.ij{border-left-color:#BA7517;}
+.info-box.io{border-left-color:#3B6D11;}
+.info-box.iw{border-left-color:#A32D2D;}
+.info-box.ib{border-left-color:#185FA5;}
+.info-box b{color:var(--color-text-primary);font-weight:500;}
+.info-box .pi{color:#185FA5;}.info-box .warn{color:#A32D2D;}.info-box .ok{color:#3B6D11;}.info-box .jump{color:#854F0B;}
+.pi-panel{background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);padding:10px 14px;margin-top:.75rem;font-size:12px;color:var(--color-text-secondary);line-height:1.6;min-height:46px;}
+.pi-label{font-size:10px;color:var(--color-text-tertiary);margin-bottom:5px;text-transform:uppercase;letter-spacing:.06em;}
+</style>
+
+<div class="wr">
+<div class="tab-row">
+  <button class="tab on" id="ta" onclick="showTab('a')">Acyclic with jumps</button>
+  <button class="tab" id="tb" onclick="showTab('b')">Cyclic — spanning tree</button>
+</div>
+
+<div class="pane" id="paneA">
+  <div class="controls">
+    <button onclick="stepA()" id="btnStepA">Next step →</button>
+    <button onclick="resetA()">↺ Reset</button>
+    <span class="step-ctr" id="ctrA">step 0 / 5</span>
+  </div>
+  <div class="info-box" id="infoA">Walk order: R1 → R2 → R3 → R4 → R5. Step through to see where the jump happens and why it is free.</div>
+  <svg id="svgA" viewBox="0 0 660 256" style="width:100%;height:auto;display:block;"></svg>
+  <div class="pi-panel">
+    <div class="pi-label">π accumulation</div>
+    <div id="piA" style="color:var(--color-text-tertiary);font-family:var(--font-mono),monospace;">walk not started</div>
+    <div id="pinA" style="font-size:11px;color:var(--color-text-tertiary);margin-top:2px;"></div>
+  </div>
+</div>
+
+<div class="pane hide" id="paneB">
+  <div class="controls">
+    <button onclick="stepB()" id="btnStepB">Next step →</button>
+    <button onclick="resetB()">↺ Reset</button>
+    <button onclick="forceFailB()" style="font-size:12px;">Force fail</button>
+    <span class="step-ctr" id="ctrB">step 0 / 4</span>
+  </div>
+  <div class="info-box" id="infoB">Cyclic query: Customers–Orders–Products plus Wishlist(cust_id, prod_id) which creates a cycle. Step through the spanning tree approach.</div>
+  <svg id="svgB" viewBox="0 0 660 256" style="width:100%;height:auto;display:block;"></svg>
+  <div class="pi-panel">
+    <div class="pi-label">Walk status</div>
+    <div id="piB" style="color:var(--color-text-tertiary);font-family:var(--font-mono),monospace;">walk not started</div>
+    <div id="pinB" style="font-size:11px;color:var(--color-text-tertiary);margin-top:2px;"></div>
+  </div>
+</div>
+</div>
+
+<script>
+const dk=matchMedia('(prefers-color-scheme:dark)').matches;
+const C={
+  bg2: dk?'#252525':'#f4f7fb', bdr:dk?'#353535':'#dde3ed',
+  txt: dk?'#dedede':'#111827', mut:dk?'#6a6a6a':'#64748b',
+  blue:dk?'#85B7EB':'#185FA5', bluf:dk?'#0C447C':'#E6F1FB',
+  teal:dk?'#5DCAA5':'#0F6E56', tealf:dk?'#085041':'#E1F5EE',
+  amb: dk?'#EF9F27':'#854F0B', ambf:dk?'#412402':'#FAEEDA',
+  grn: dk?'#97C459':'#3B6D11', grnf:dk?'#173404':'#EAF3DE',
+  red: dk?'#F09595':'#A32D2D', redf:dk?'#501313':'#FCEBEB',
+  coral:dk?'#F0997B':'#993C1D',coralf:dk?'#4A1B0C':'#FAECE7',
+};
+const FONT='"Anthropic Sans",-apple-system,BlinkMacSystemFont,system-ui,sans-serif';
+const MONO='"Fira Code","Fira Mono",ui-monospace,monospace';
+const NS='http://www.w3.org/2000/svg';
+function mk(tag,a,t){const e=document.createElementNS(NS,tag);if(a)Object.entries(a).forEach(([k,v])=>e.setAttribute(k,v));if(t!=null)e.textContent=t;return e;}
+function ap(p,...ch){ch.forEach(c=>p.appendChild(c));}
+function defs(svg){let d=svg.querySelector('defs');if(!d){d=mk('defs');svg.insertBefore(d,svg.firstChild);}return d;}
+function rct(p,x,y,w,h,fill,stroke,rx=7){ap(p,mk('rect',{x,y,width:w,height:h,fill,stroke,'stroke-width':'1',rx}));}
+function txt(p,x,y,s,fill,sz=12,anchor='middle',wt='400',fam=FONT){ap(p,mk('text',{x,y,'font-size':sz,fill,'text-anchor':anchor,'font-weight':wt,'font-family':fam},s));}
+function lin(p,x1,y1,x2,y2,col,w=1,dash=''){const l=mk('line',{x1,y1,x2,y2,stroke:col,'stroke-width':w});if(dash)l.setAttribute('stroke-dasharray',dash);ap(p,l);}
+function arw(p,x1,y1,x2,y2,col,w=2.5,dash=''){
+  const id='a'+Math.random().toString(36).slice(2,8);
+  const m=mk('marker',{id,markerWidth:'8',markerHeight:'8',refX:'6',refY:'3',orient:'auto'});
+  ap(m,mk('path',{d:'M0,0 L0,6 L8,3 z',fill:col}));ap(defs(p),m);
+  const l=mk('line',{x1,y1,x2,y2,stroke:col,'stroke-width':w,'marker-end':`url(#${id})`});
+  if(dash)l.setAttribute('stroke-dasharray',dash);ap(p,l);
+}
+function carw(p,d,col,w=2.5,dash=''){
+  const id='c'+Math.random().toString(36).slice(2,8);
+  const m=mk('marker',{id,markerWidth:'8',markerHeight:'8',refX:'6',refY:'3',orient:'auto'});
+  ap(m,mk('path',{d:'M0,0 L0,6 L8,3 z',fill:col}));ap(defs(p),m);
+  const path=mk('path',{d,fill:'none',stroke:col,'stroke-width':w,'marker-end':`url(#${id})`});
+  if(dash)path.setAttribute('stroke-dasharray',dash);ap(p,path);
+}
+function node(p,x,y,w,h,lbl,sub,fill,stroke,tc,sc){
+  rct(p,x,y,w,h,fill,stroke);
+  txt(p,x+w/2,y+h*0.42,lbl,tc,12,'middle','500');
+  if(sub)txt(p,x+w/2,y+h*0.76,sub,sc,9,'middle','400',MONO);
+}
+function setPi(id,val,col,note){
+  document.getElementById('pi'+id).textContent=val;
+  document.getElementById('pi'+id).style.color=col||'var(--color-text-tertiary)';
+  document.getElementById('pin'+id).textContent=note||'';
+}
+function setInfo(id,html,cls){
+  const el=document.getElementById('info'+id);
+  el.innerHTML=html;el.className='info-box'+(cls?' '+cls:'');
+}
+
+// ─── TAB A ───────────────────────────────────────────────────────────────────
+let aS=0;
+const NA={
+  R1:{x:16, y:36,w:126,h:58,lbl:'R1  Customers',sub:'cust_id, name'},
+  R2:{x:184,y:36,w:126,h:58,lbl:'R2  Orders',   sub:'order_id, cust_id'},
+  R3:{x:376,y:36,w:126,h:58,lbl:'R3  Products', sub:'prod_id, name'},
+  R4:{x:184,y:164,w:126,h:58,lbl:'R4  Reviews', sub:'review_id, order_id'},
+  R5:{x:376,y:164,w:126,h:58,lbl:'R5  Responses',sub:'resp_id, review_id'},
+};
+const AI=[
+  {t:'Query graph: <b>R1–R2–R3</b> and <b>R2–R4–R5</b>. R2 is the branch point. Walk order is R1, R2, R3, R4, R5. Because R4 connects to R2 — not to R3 — a <span class="jump">jump</span> will occur between steps R3 and R4.',cls:''},
+  {t:'<b>R1 → R2 — normal hop.</b> Pick a customer uniformly at random: Alice (p = ½). Follow cust_id join to a random matching order. <span class="pi">Adds factor 1/|orders for Alice| to π.</span>',cls:'ib'},
+  {t:'<b>R2 → R3 — normal hop.</b> Follow prod_id from the fixed order to its product. Fanout = 1 (each order has exactly one product). <span class="pi">Adds ×1 to π — nothing new sampled.</span>',cls:'ib'},
+  {t:'<b>R3 → R4 — JUMP.</b> <span class="jump">R4 joins on order_id to R2, not to R3.</span> The walk jumps back to the already-fixed R2 row — no re-sampling, just a pointer follow — then hops to a random matching review. <span class="pi">Adds factor 1/|reviews| to π. The jump itself adds no factor.</span>',cls:'ij'},
+  {t:'<b>R4 → R5 — normal hop.</b> Follow review_id from the fixed review to a random matching response. <span class="pi">Adds factor 1/|responses| to π.</span>',cls:'ib'},
+  {t:'Walk complete. <b>π = ½ · 1/|orders| · 1/|reviews| · 1/|responses|.</b> The R2→R3 fanout-1 hop and the R3→R4 jump each contributed zero factors — only the three genuine sampling hops matter.',cls:'io'},
+];
+const AK=[
+  {v:'walk not started',c:'',n:''},
+  {v:'π = ½  =  0.500',c:C.blue,n:'factor: p(Alice) = ½'},
+  {v:'π = ½ · 1/1  =  0.500',c:C.teal,n:'p(order | Alice) = 1/1 — fanout 1, π unchanged'},
+  {v:'π = ½ · 1/1 · 1/1  =  0.500',c:C.teal,n:'p(product | order) = 1/1 — fanout 1 again, π still 0.500'},
+  {v:'π = 0.500 / |reviews|',c:C.amb,n:'jump was free — only p(review | order) = 1/|reviews| added a factor'},
+  {v:'π = 0.500 / (|reviews| · |responses|)',c:C.teal,n:'final. Three sampling hops; zero cost from fanout-1 hop and jump'},
+];
+function resetA(){aS=0;drawA();}
+function stepA(){if(aS<5){aS++;drawA();}}
+function drawA(){
+  document.getElementById('ctrA').textContent=`step ${aS} / 5`;
+  document.getElementById('btnStepA').disabled=aS>=5;
+  const svg=document.getElementById('svgA');svg.innerHTML='';
+  function nc(id){
+    const jmp=aS===3&&(id==='R2'||id==='R4');
+    if(jmp)return{f:C.ambf,s:C.amb,t:C.amb,su:C.amb};
+    if(aS>={R1:1,R2:2,R3:3,R4:4,R5:5}[id])return{f:C.tealf,s:C.teal,t:C.teal,su:C.teal};
+    return{f:C.bg2,s:C.bdr,t:C.txt,su:C.mut};
+  }
+  Object.entries(NA).forEach(([id,n])=>{const c=nc(id);node(svg,n.x,n.y,n.w,n.h,n.lbl,n.sub,c.f,c.s,c.t,c.su);});
+  lin(svg,NA.R1.x+NA.R1.w,NA.R1.y+29,NA.R2.x,NA.R2.y+29,C.bdr,1,'5,4');
+  lin(svg,NA.R2.x+NA.R2.w,NA.R2.y+29,NA.R3.x,NA.R3.y+29,C.bdr,1,'5,4');
+  lin(svg,NA.R2.x+63,NA.R2.y+NA.R2.h,NA.R4.x+63,NA.R4.y,C.bdr,1,'5,4');
+  lin(svg,NA.R4.x+NA.R4.w,NA.R4.y+29,NA.R5.x,NA.R5.y+29,C.bdr,1,'5,4');
+  if(aS>=1)arw(svg,NA.R1.x+NA.R1.w+4,NA.R1.y+29,NA.R2.x-4,NA.R2.y+29,C.teal);
+  if(aS>=2)arw(svg,NA.R2.x+NA.R2.w+4,NA.R2.y+29,NA.R3.x-4,NA.R3.y+29,C.teal);
+  if(aS>=3){
+    const jx1=NA.R3.x+46,jy1=NA.R3.y+4,jx2=NA.R2.x+63,jy2=NA.R2.y+4;
+    const my=Math.min(jy1,jy2)-40;
+    carw(svg,`M${jx1},${jy1} C${jx1},${my} ${jx2},${my} ${jx2},${jy2}`,C.amb,2,'5,3');
+    const lx=(jx1+jx2)/2,ly=my-8;
+    rct(svg,lx-40,ly-15,80,19,C.ambf,C.amb,9);
+    txt(svg,lx,ly-1,'JUMP  (free)',C.amb,9,'middle','500');
+    arw(svg,NA.R2.x+63,NA.R2.y+NA.R2.h+4,NA.R4.x+63,NA.R4.y-4,C.amb);
+  }
+  if(aS>=4)arw(svg,NA.R4.x+NA.R4.w+4,NA.R4.y+29,NA.R5.x-4,NA.R5.y+29,C.teal);
+  const k=AK[aS];setPi('A',k.v,k.c,k.n);
+  const a=AI[aS];setInfo('A',a.t,a.cls);
+}
+
+// ─── TAB B ───────────────────────────────────────────────────────────────────
+let bS=0,bFail=false;
+const NB={
+  cust:  {x:16, y:36,w:136,h:58,lbl:'Customers',sub:'cust_id, name'},
+  orders:{x:206,y:36,w:136,h:58,lbl:'Orders',   sub:'order_id, cust_id, prod_id'},
+  prod:  {x:396,y:36,w:136,h:58,lbl:'Products', sub:'prod_id, name'},
+  wish:  {x:206,y:162,w:136,h:58,lbl:'Wishlist',sub:'cust_id, prod_id'},
+};
+function resetB(){bS=0;bFail=false;drawB();}
+function forceFailB(){bFail=true;if(bS>=3)bS=3;drawB();}
+function stepB(){if(bS<4){bS++;drawB();}}
+function drawB(){
+  document.getElementById('ctrB').textContent=`step ${bS} / 4`;
+  document.getElementById('btnStepB').disabled=bS>=4;
+  const svg=document.getElementById('svgB');svg.innerHTML='';
+  const sp=bS>=1,wk=bS>=2,vf=bS>=3,done=bS>=4;
+  function nc(id){
+    if(id==='wish'){
+      if(done)return bFail?{f:C.redf,s:C.red,t:C.red,su:C.red}:{f:C.grnf,s:C.grn,t:C.grn,su:C.grn};
+      if(vf) return{f:C.ambf,s:C.amb,t:C.amb,su:C.amb};
+      if(sp) return{f:C.redf,s:C.red,t:C.red,su:C.red};
+      return{f:C.coralf,s:C.coral,t:C.coral,su:C.coral};
+    }
+    if(wk)return{f:C.tealf,s:C.teal,t:C.teal,su:C.teal};
+    if(sp)return{f:C.bluf,s:C.blue,t:C.blue,su:C.blue};
+    return{f:C.bg2,s:C.bdr,t:C.txt,su:C.mut};
+  }
+  Object.entries(NB).forEach(([id,n])=>{const c=nc(id);node(svg,n.x,n.y,n.w,n.h,n.lbl,n.sub,c.f,c.s,c.t,c.su);});
+  if(sp){
+    const tc=wk?C.teal:C.blue,tw=wk?2.5:2;
+    arw(svg,NB.cust.x+NB.cust.w+4,NB.cust.y+29,NB.orders.x-4,NB.orders.y+29,tc,tw);
+    arw(svg,NB.orders.x+NB.orders.w+4,NB.orders.y+29,NB.prod.x-4,NB.prod.y+29,tc,tw);
+    txt(svg,274,26,'spanning tree',tc,9,'middle','400');
+  } else {
+    lin(svg,NB.cust.x+NB.cust.w,NB.cust.y+29,NB.orders.x,NB.orders.y+29,C.bdr,1,'5,4');
+    lin(svg,NB.orders.x+NB.orders.w,NB.orders.y+29,NB.prod.x,NB.prod.y+29,C.bdr,1,'5,4');
+  }
+  const wc=done?(bFail?C.red:C.grn):vf?C.amb:sp?C.red:C.coral;
+  lin(svg,NB.cust.x+68,NB.cust.y+NB.cust.h,NB.wish.x+40,NB.wish.y,wc,1.5,'6,4');
+  lin(svg,NB.wish.x+NB.wish.w,NB.wish.y+29,NB.prod.x+68,NB.prod.y+NB.prod.h,wc,1.5,'6,4');
+  const annY=NB.wish.y+NB.wish.h+16;
+  if(sp&&!vf) txt(svg,NB.wish.x+68,annY,'non-tree — verified after walk',C.red,9,'middle','400');
+  if(vf&&!done) txt(svg,NB.wish.x+68,annY,'checking now...',C.amb,9,'middle','400');
+  if(done) txt(svg,NB.wish.x+68,annY,bFail?'NOT FOUND':'FOUND',bFail?C.red:C.grn,10,'middle','500');
+  const msgs=[
+    {t:'Cyclic query graph: <b>Customers–Orders–Products</b> plus <b>Wishlist(cust_id, prod_id)</b> that connects Customers directly to Products — closing a cycle.',cls:''},
+    {t:'<b>Step 1 — find spanning tree.</b> Remove the Wishlist edge to break the cycle. The walk runs only on <b>Customers → Orders → Products</b>. Wishlist becomes the <span class="warn">non-tree edge</span> — it will be verified as a filter after sampling.',cls:'ib'},
+    {t:'<b>Step 2 — walk the spanning tree.</b> Pick Alice (p = ½). Follow to order#1 (p = 1/1). Follow to Laptop (p = 1/1). Path γ = (Alice, order#1, Laptop). π = ½ · 1 · 1 = 0.500.',cls:'ib'},
+    {t:'<b>Step 3 — verify non-tree edge.</b> Does (Alice, Laptop) exist in Wishlist? This is a lookup — no new sampling, π is already fixed at 0.500.',cls:'ij'},
+    bFail
+      ?{t:'<b>Verification FAILED.</b> <span class="warn">(Alice, Laptop) not in Wishlist.</span> Non-tree condition unsatisfied → return estimator value 0. The walk is <i>not discarded</i> — it counts in the denominator as 0, keeping the estimator unbiased.',cls:'iw'}
+      :{t:'<b>Verification PASSED.</b> <span class="ok">(Alice, Laptop) found in Wishlist.</span> All edges satisfied. Contribute HT weight = $2,000 / 0.500 = $4,000 to the running estimate.',cls:'io'},
+  ];
+  const sv=[
+    {v:'walk not started',c:'',n:''},
+    {v:'spanning tree: Customers → Orders → Products',c:C.blue,n:'non-tree edge: Wishlist(cust_id, prod_id)'},
+    {v:'γ = (Alice, order#1, Laptop)   π = 0.500',c:C.teal,n:'walk complete on spanning tree — ready to verify'},
+    {v:'verifying: (Alice, Laptop) ∈ Wishlist?',c:C.amb,n:'lookup only — no new sampling, π unchanged'},
+    bFail
+      ?{v:'verification FAILED → return 0',c:C.red,n:'counted in denominator as 0, not discarded'}
+      :{v:'verification PASSED → HT weight = $4,000',c:C.grn,n:'v = $2,000, π = 0.500, v/π = $4,000'},
+  ][bS];
+  setPi('B',sv.v,sv.c,sv.n);
+  const m=msgs[bS];setInfo('B',m.t,m.cls);
+}
+
+function showTab(t){
+  document.getElementById('paneA').className='pane'+(t==='a'?'':' hide');
+  document.getElementById('paneB').className='pane'+(t==='b'?'':' hide');
+  document.getElementById('ta').className='tab'+(t==='a'?' on':'');
+  document.getElementById('tb').className='tab'+(t==='b'?' on':'');
+}
+drawA();drawB();
+</script>
